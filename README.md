@@ -68,6 +68,16 @@ Push / PR
     |                        misses (actual injection responses,
     |                        missing HTTP headers).
     v
+[Stage 6: Report]        aggregate_findings.py
+    |                        Collects SARIF from all five stages,
+    |                        deduplicates cross-tool detections
+    |                        (same CWE + same file = one finding),
+    |                        applies the active policy phase, and
+    |                        posts a unified security summary to
+    |                        the PR.
+    |                        WHY LAST: needs output from every
+    |                        scanner to build the full picture.
+    v
 [Result]  Pass --> merge allowed
           Fail --> PR blocked
 ```
@@ -198,6 +208,68 @@ See [docs/findings-triage.md](docs/findings-triage.md) for a walkthrough of how 
 ## Manual Validation
 
 See [docs/manual-validation.md](docs/manual-validation.md) for hands-on exploitation and remediation of each vulnerability using Burp Suite, with screenshots showing the exact requests, responses, and proof of exploitability.
+
+---
+
+## Findings Aggregator
+
+### The Problem
+
+Five scanners produce five separate result sets. Each one uploads its own SARIF to the GitHub Security tab. A reviewer has to check five different views to understand the security posture of a single PR, and when two tools flag the same SQL injection, it shows up twice with no indication that it is the same finding.
+
+### The Solution: Unified Reporting
+
+`scripts/aggregate_findings.py` runs after all five stages complete. It collects every SARIF file, normalizes findings into a common schema, deduplicates cross-tool detections, evaluates the active policy phase, and produces a single report that answers one question: is this PR safe to merge?
+
+### How Deduplication Works
+
+Two findings merge into one when they share:
+
+1. The same CWE number (e.g. both are CWE-89)
+2. The same file (or one is a DAST finding with no file)
+3. Lines within 5 lines of each other
+
+This handles the common case where Semgrep flags a SQL injection at `app.py:42` and ZAP confirms the same injection at the `/search` endpoint. Both get CWE-89; the aggregator merges them and notes "detected by Semgrep (SAST), ZAP (DAST)" — which increases confidence it is a true positive.
+
+Findings without a CWE are never merged across tools. No CWE means no reliable signal to correlate on.
+
+### What the Report Contains
+
+- **Security scorecard**: per-stage pass/warn/fail under the active policy phase
+- **Severity breakdown**: how many critical, high, medium, low
+- **Deduplicated findings table**: every unique finding with its CWE, location, and which tools detected it
+- **Cross-tool detection**: findings confirmed by multiple scanners, highlighted as high-confidence true positives
+- **Tool coverage matrix**: which tools found unique issues vs. shared detections
+
+### Usage
+
+```bash
+# From pipeline (reads SARIF artifacts from all stages)
+python scripts/aggregate_findings.py \
+  --results-dir results/ \
+  --policy security-policy.yml \
+  --format all \
+  --output-dir reports/
+
+# Local: point at a directory containing SARIF files
+python scripts/aggregate_findings.py --results-dir ./my-sarif-files/
+```
+
+### CI Integration
+
+The pipeline's Stage 6 downloads SARIF artifacts from all five stages, runs the aggregator, and posts the unified report as a sticky PR comment. The report updates on each push, so the reviewer always sees the current state.
+
+### Tests
+
+`tests/test_aggregate_findings.py` has 16 tests: SARIF parsing, deduplication logic (same-file merge, cross-tool DAST/SAST merge, line proximity, no-CWE separation), policy evaluation across phases, and output format validation. Run with:
+
+```bash
+python tests/test_aggregate_findings.py
+```
+
+### Why This Matters
+
+The difference between "we run five scanners" and "we have a security program" is what happens after the scanners finish. Without aggregation, findings are siloed per tool, duplicates inflate the count, and nobody has a single view of risk. The aggregator is the capstone that turns five tool outputs into one actionable decision.
 
 ---
 
