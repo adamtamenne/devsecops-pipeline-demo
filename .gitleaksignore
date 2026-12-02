@@ -1,0 +1,24 @@
+# Deliberate demo vulnerabilities - NOT real credentials.
+#
+# app/app.py is an intentionally vulnerable Flask app. It hardcodes a fake
+# Stripe-style key (API_KEY = "sk_live_...") and a fake database password
+# (DATABASE_PASSWORD = "SuperSecret123!") so the pipeline has secrets to find.
+# They are ignored here so Stage 1 (Gitleaks) doesn't block every run on
+# planted findings. Never add real secrets to this file.
+#
+# Fingerprint formats:
+#   git history scan (gitleaks-action, `gitleaks git`):  <commit>:<file>:<rule-id>:<line>
+#   working-tree scan (`gitleaks dir` / --no-git):       <file>:<rule-id>:<line>
+# Both secrets were introduced in the initial commit 8a287a6 at lines 24-25;
+# they are at lines 32-33 in the current file. If those lines move or the
+# values change, gitleaks will report new fingerprints - update them here.
+
+# API_KEY = "sk_live_..."
+8a287a698bffbbbd04ae263f609d7a4696950003:app/app.py:stripe-access-token:24
+8a287a698bffbbbd04ae263f609d7a4696950003:app/app.py:generic-api-key:24
+app/app.py:stripe-access-token:32
+app/app.py:generic-api-key:32
+
+# DATABASE_PASSWORD = "SuperSecret123!"
+8a287a698bffbbbd04ae263f609d7a4696950003:app/app.py:generic-api-key:25
+app/app.py:generic-api-key:33

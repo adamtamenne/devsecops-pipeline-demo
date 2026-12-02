@@ -149,7 +149,7 @@ This phased model is designed for consulting engagements. Every new client start
 
 1. `security-policy.yml` defines thresholds per scanner per phase
 2. Each pipeline stage runs its scanner with `continue-on-error: true`
-3. `scripts/evaluate_gate.py` reads the scan results, applies the active phase's thresholds, filters out suppressions, and exits with the appropriate code
+3. `scripts/aggregate_findings.py` (Stage 6) collects every stage's SARIF, applies the active phase's thresholds per scanner, and reports a PASS/WARN/FAIL decision for each
 4. Changing enforcement is a one-line config change (`active_phase`), not a pipeline rewrite
 
 ### Switching Phases

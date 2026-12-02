@@ -32,7 +32,7 @@ jobs:
     name: OWASP ZAP
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Build and start the application
         run: |
@@ -45,12 +45,25 @@ jobs:
           done
 
       - name: Run OWASP ZAP baseline scan
-        uses: zaproxy/action-baseline@v0.14.0
+        uses: zaproxy/action-baseline@7c4deb10e6261301961c86d65d54a516394f9aed # v0.14.0
         with:
           target: "http://localhost:${{ inputs.target-port }}"
           rules_file_name: ${{ inputs.zap-config }}
           cmd_options: "-a"
           allow_issue_writing: false
+
+      # ZAP baseline has no SARIF output; convert its JSON report
+      # (report_json.json, written by the action) for the Stage 6 aggregator.
+      - name: Convert ZAP report to SARIF
+        if: always()
+        run: python3 scripts/zap_to_sarif.py report_json.json zap-results.sarif
+
+      - name: Upload SARIF as artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sarif-dast
+          path: zap-results.sarif
 
       - name: Stop application
         if: always()

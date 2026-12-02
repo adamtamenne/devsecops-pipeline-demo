@@ -112,11 +112,11 @@ suppressions:
   - id: "CVE-2024-0001"
     scanner: "sca"
     reason: "No patch available; mitigated by WAF rule. Reviewed with security lead."
-    expires: "2025-03-01"
+    expires: "2027-06-01"  # Demo suppression: intentional expiry date; renew or remove when it lapses
     approved_by: "security-team"
 
   - id: "semgrep:python.lang.security.audit.exec-detected"
     scanner: "sast"
     reason: "Used in sandboxed admin CLI tool, not reachable from user input."
-    expires: "2025-06-01"
+    expires: "2027-06-01"  # Demo suppression: intentional expiry date; renew or remove when it lapses
     approved_by: "security-team"
