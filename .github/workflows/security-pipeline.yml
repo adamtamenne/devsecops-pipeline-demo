@@ -131,7 +131,8 @@ jobs:
             --results-dir results/ \
             --policy security-policy.yml \
             --format all \
-            --output-dir reports/
+            --output-dir reports/ \
+            --sarif-out reports/security-gate.sarif
 
       - name: Post PR comment
         if: github.event_name == 'pull_request'

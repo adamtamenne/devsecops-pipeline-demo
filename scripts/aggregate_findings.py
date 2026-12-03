@@ -16,6 +16,8 @@ Usage:
     python aggregate_findings.py --results-dir ./results/ --format markdown
     python aggregate_findings.py --results-dir ./results/ --format json
     python aggregate_findings.py --results-dir ./results/ --format all --output-dir ./reports/
+    python aggregate_findings.py --results-dir ./results/ --sarif-out gate.sarif
+    python aggregate_findings.py --results-dir ./results/ --sarif-out sast.sarif --scanner sast
 
 Expected SARIF files in results-dir (names are matched by substring):
     *semgrep*    → SAST
@@ -561,6 +563,106 @@ def generate_json(
 
 
 # ---------------------------------------------------------------------------
+# Output: SARIF 2.1.0
+# ---------------------------------------------------------------------------
+
+SARIF_VERSION = "2.1.0"
+SARIF_SCHEMA = (
+    "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/"
+    "Schemata/sarif-schema-2.1.0.json"
+)
+SARIF_TOOL_NAME = "evaluate_gate"
+SARIF_INFO_URI = "https://github.com/adamtamenne/devsecops-pipeline-demo"
+
+SEVERITY_TO_SARIF_LEVEL = {
+    "critical":      "error",
+    "high":          "error",
+    "medium":        "warning",
+    "low":           "note",
+    "informational": "note",
+}
+
+
+def generate_sarif(
+    deduped: List[DeduplicatedFinding],
+    scanner: Optional[str] = None,
+) -> str:
+    """Render deduplicated findings as a SARIF 2.1.0 log.
+
+    One run is emitted per pipeline stage, with tool.driver.name set to
+    "evaluate_gate:<scanner>" so consumers can tell which stage produced
+    each result. If *scanner* is given, only that stage's run is emitted
+    (always, even when empty, so the log is never runless).
+    """
+    by_scanner: Dict[str, List[DeduplicatedFinding]] = defaultdict(list)
+    for d in deduped:
+        sc = TOOL_TO_SCANNER.get(d.canonical.tool, d.canonical.tool)
+        by_scanner[sc].append(d)
+
+    if scanner:
+        scanners = [scanner]
+    else:
+        scanners = sorted(by_scanner) or ["all"]
+
+    runs = []
+    for sc in scanners:
+        rules: List[dict] = []
+        rule_index: Dict[str, int] = {}
+        results: List[dict] = []
+
+        for d in by_scanner.get(sc, []):
+            f = d.canonical
+            if f.rule_id not in rule_index:
+                rule = {
+                    "id": f.rule_id,
+                    "shortDescription": {"text": f.title or f.rule_id},
+                }
+                tags = [t for t in (f.cwe, f.owasp) if t]
+                if tags:
+                    rule["properties"] = {"tags": tags}
+                rule_index[f.rule_id] = len(rules)
+                rules.append(rule)
+
+            result = {
+                "ruleId": f.rule_id,
+                "ruleIndex": rule_index[f.rule_id],
+                "level": SEVERITY_TO_SARIF_LEVEL.get(f.severity, "warning"),
+                "message": {"text": f.message or f.title or f.rule_id},
+                "properties": {
+                    "severity": f.severity,
+                    "detectedBy": d.tools,
+                },
+            }
+            if f.file:
+                phys = {"artifactLocation": {"uri": f.file}}
+                if f.line:
+                    phys["region"] = {"startLine": f.line}
+                result["locations"] = [{"physicalLocation": phys}]
+            elif f.uri:
+                result["locations"] = [{
+                    "logicalLocations": [{"fullyQualifiedName": f.uri}],
+                }]
+            results.append(result)
+
+        runs.append({
+            "tool": {
+                "driver": {
+                    "name": f"{SARIF_TOOL_NAME}:{sc}",
+                    "informationUri": SARIF_INFO_URI,
+                    "rules": rules,
+                }
+            },
+            "results": results,
+        })
+
+    return json.dumps({
+        "version": SARIF_VERSION,
+        "$schema": SARIF_SCHEMA,
+        "runs": runs,
+    }, indent=2)
+
+
+# ---------------------------------------------------------------------------
 # SARIF file discovery
 # ---------------------------------------------------------------------------
 
@@ -612,6 +714,16 @@ def main():
     ap.add_argument("--output-dir", default=".", help="Output directory")
     ap.add_argument("--markdown-out", help="Explicit markdown output path")
     ap.add_argument("--json-out", help="Explicit JSON output path")
+    ap.add_argument(
+        "--sarif-out",
+        help="Also write findings as a SARIF 2.1.0 file to this path",
+    )
+    ap.add_argument(
+        "--scanner",
+        choices=("secrets", "sast", "sca", "container", "dast"),
+        help="Limit SARIF output to one stage "
+             "(driver name evaluate_gate:<scanner>)",
+    )
     args = ap.parse_args()
 
     # --- Discover SARIF files ---
@@ -674,6 +786,14 @@ def main():
         with open(json_path, "w") as fh:
             fh.write(js)
         print(f"JSON report: {json_path}", file=sys.stderr)
+
+    if args.sarif_out:
+        sarif_dir = os.path.dirname(args.sarif_out)
+        if sarif_dir:
+            os.makedirs(sarif_dir, exist_ok=True)
+        with open(args.sarif_out, "w") as fh:
+            fh.write(generate_sarif(deduped, args.scanner))
+        print(f"SARIF report: {args.sarif_out}", file=sys.stderr)
 
     # Exit 1 if the policy says FAIL
     if policy_result and policy_result["overall"] == "FAIL":
