@@ -295,6 +295,24 @@ trivy image devsecops-demo
 cyclonedx-py requirements -i app/requirements.txt --output-format JSON -o sbom.json
 ```
 
+## Local Development
+
+A `Makefile` at the repo root wraps the common local workflows. Run `make <target>`:
+
+| Target | Description |
+|--------|-------------|
+| `run` | Start the Flask app on port 5001 |
+| `scan` | Run Semgrep (`--config auto` plus custom rules in `security/semgrep-rules/`) against `app/` |
+| `secrets` | Run `gitleaks detect` on the repository |
+| `sca` | Run `pip-audit` against `app/requirements.txt` (used locally instead of Snyk, which requires auth) |
+| `container-build` | Build the Docker image `devsecops-demo:latest` |
+| `container-scan` | Scan `devsecops-demo:latest` with Trivy |
+| `sbom` | Generate a CycloneDX JSON SBOM (`sbom.json`) from `app/requirements.txt` with `cyclonedx-py` |
+| `test` | Run `python tests/test_aggregate_findings.py` |
+| `lint` | Run `scan` and `secrets` together |
+| `all` | Run `lint`, then `test`, then `container-build`, then `container-scan` |
+| `clean` | Remove generated report files (`security-report.md/json`, `sbom.json`) and all `*.sarif` files |
+
 ## Tools
 
 - [Semgrep](https://semgrep.dev/) (SAST)
